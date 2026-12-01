@@ -75,6 +75,7 @@ def synthesize(
     fmt: str = "auto",
     numeric_ranges: dict[str, tuple[float, float]] | None = None,
     column_generators: dict[tuple[str, str], ColumnGenerator] | None = None,
+    extra_columns: dict[tuple[str, str], str] | None = None,
     validate: bool = True,
 ) -> SynthesisResult:
     """Generate and write a synthetic source dataset for a MESSY config.
@@ -95,6 +96,8 @@ def synthesize(
         column_generators: Explicit renderers for source columns whose representation the config
             does not declare. The default dry run validates their generated values against the
             config's expressions.
+        extra_columns: Columns the config never reads, ``{(prefix, column): kind}``, for other readers
+            of the raw files such as pre-stages; see :class:`~MESSY_synth.generate.GenerationOptions`.
         validate: Whether to run the static checks and the dry run.
 
     Returns:
@@ -159,6 +162,7 @@ def synthesize(
         null_fraction=null_fraction,
         numeric_ranges=dict(numeric_ranges or {}),
         column_generators=dict(column_generators or {}),
+        extra_columns=dict(extra_columns or {}),
     )
     dataset = generate(cfg, options)
     resolved = resolve_format(dataset.plan, fmt, dataset.frames)

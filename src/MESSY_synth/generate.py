@@ -60,6 +60,9 @@ NUMERIC_POOL_DRAW_FACTOR = 20
 #: User-supplied rendering for a source column, given a coherent synthetic timestamp.
 ColumnGenerator = Callable[[datetime], object]
 
+#: The kinds an extra column (see :class:`GenerationOptions`) may have.
+EXTRA_COLUMN_KINDS = ("int", "float", "str")
+
 
 @dataclass(frozen=True)
 class GenerationOptions:
@@ -80,6 +83,11 @@ class GenerationOptions:
             birth/death roles use their timeline bounds. Callables must be deterministic to preserve
             reproducibility. Metadata and protected shared/subject/join keys cannot be overridden.
             This does not alter inferred constraints; use ``synthesize`` for MESSY validation.
+        extra_columns: Columns the config never reads, keyed by raw ``(prefix, column)`` pairs, each
+            with a kind from :data:`EXTRA_COLUMN_KINDS`. They are for other readers of the raw files,
+            such as an ETL's pre-stages. Each is appended to its table after generation, so every
+            planned column is exactly what it would be without it. Values are never null and are
+            seeded per column; numbers honor ``numeric_ranges``.
     """
 
     seed: int = 0
@@ -90,6 +98,7 @@ class GenerationOptions:
     death_probability: float = 0.3
     numeric_ranges: dict[str, tuple[float, float]] = field(default_factory=dict)
     column_generators: dict[tuple[str, str], ColumnGenerator] = field(default_factory=dict)
+    extra_columns: dict[tuple[str, str], str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -209,6 +218,7 @@ def generate(cfg: MessyConfig, options: GenerationOptions | None = None) -> Gene
         vocab_size=options.vocab_size,
     )
     _validate_column_generators(plan, options.column_generators)
+    _validate_extra_columns(plan, options.extra_columns)
 
     pools = _materialize_pools(plan, options)
     subject_ids: list[int] = pools[SUBJECT_POOL]
@@ -235,6 +245,9 @@ def generate(cfg: MessyConfig, options: GenerationOptions | None = None) -> Gene
                 frames,
                 plan.table(table_cfg.input_prefix).subject_column,
             )
+    for (prefix, column), kind in options.extra_columns.items():
+        values = _extra_column_values(prefix, column, kind, frames[prefix].height, options)
+        frames[prefix] = frames[prefix].with_columns(pl.Series(column, values))
     return GeneratedDataset(plan=plan, frames=frames, timelines=timelines, truncated_metadata=truncated)
 
 
@@ -371,6 +384,46 @@ def _validate_column_generators(
             raise TypeError(f"column generator for {key!r} is not callable")
         if _shares_a_relationship(column, plan):
             raise ValueError(f"column generator {key!r} would break a shared source relationship")
+
+
+def _validate_extra_columns(plan: DatasetPlan, extra_columns: dict[tuple[str, str], str]) -> None:
+    """Reject extra columns that name no generated table, a planned column, or an unknown kind."""
+    tables = {table.prefix: table for table in plan.tables}
+    for (prefix, column), kind in extra_columns.items():
+        key = (prefix, column)
+        if kind not in EXTRA_COLUMN_KINDS:
+            raise ValueError(f"extra column {key!r} has kind {kind!r}; expected one of {EXTRA_COLUMN_KINDS}")
+        table = tables.get(prefix)
+        if table is None:
+            raise ValueError(f"extra column {key!r} names no generated table")
+        if any(planned.name == column for planned in table.columns):
+            raise ValueError(
+                f"extra column {key!r} is already generated from the config; use column_generators "
+                "or numeric_ranges to change its values"
+            )
+
+
+def _extra_column_values(
+    prefix: str, column: str, kind: str, n_rows: int, options: GenerationOptions
+) -> list:
+    """Draw the values of one extra column.
+
+    Examples:
+        >>> options = GenerationOptions(numeric_ranges={"age": (18, 90)})
+        >>> ages = _extra_column_values("visits", "age", "int", 50, options)
+        >>> all(18 <= a <= 90 for a in ages)
+        True
+        >>> ages == _extra_column_values("visits", "age", "int", 50, options)  # seeded per column
+        True
+        >>> _extra_column_values("visits", "note", "str", 1, options)
+        ['SYNTH_NOTE_TEXT_...']
+    """
+    factory = ValueFactory(
+        random.Random(f"{options.seed}:{prefix}:extra:{column}"), numeric_ranges=options.numeric_ranges
+    )
+    if kind == "str":
+        return [factory.text(column) for _ in range(n_rows)]
+    return [factory.numeric(column, integral=kind == "int") for _ in range(n_rows)]
 
 
 def _shares_a_relationship(column: ColumnPlan, plan: DatasetPlan) -> bool:

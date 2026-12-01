@@ -248,6 +248,7 @@ def smoke_test(
     fmt: str = "auto",
     numeric_ranges: dict[str, tuple[float, float]] | None = None,
     column_generators: dict[tuple[str, str], ColumnGenerator] | None = None,
+    extra_columns: dict[tuple[str, str], str] | None = None,
     timeout: int = DEFAULT_TIMEOUT_S,
 ) -> SmokeResult:
     """Generate synthetic sources for a MESSY config, run its ETL, and check the result.
@@ -261,6 +262,7 @@ def smoke_test(
         fmt: Source file format; see :data:`~MESSY_synth.writer.FORMATS`.
         numeric_ranges: Per-column numeric range overrides.
         column_generators: Explicit source-column generators; see :func:`synthesize`.
+        extra_columns: Columns the config never reads, for pre-stages; see :func:`synthesize`.
         timeout: Wall-clock limit for the ETL, in seconds.
 
     Returns:
@@ -314,6 +316,7 @@ def smoke_test(
         fmt=fmt,
         numeric_ranges=numeric_ranges,
         column_generators=column_generators,
+        extra_columns=extra_columns,
     )
     findings = list(synth.findings)
 
