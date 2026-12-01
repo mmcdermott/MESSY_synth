@@ -240,6 +240,22 @@ MESSY-synth ./messy.yaml -o raw_synthetic/ \
 Other generators (prefixed strings, numbers) need the Python API. They are not a general
 row-context/RNG API.
 
+### Columns the config does not read
+
+MESSY-synth generates exactly the columns the config reads. When something else reads the raw files
+too, such as an ETL's `etl.pre_stages`, append the columns it needs with the repeatable
+`--extra-column PREFIX/COL=KIND` option (`extra_columns={(prefix, column): kind}` in the Python API),
+where `KIND` is `int`, `float` or `str`. Numbers honor `-R`:
+
+```bash
+MESSY-synth ./messy.yaml -o raw_synthetic/ --extra-column visits/Age=int -R Age=18:90
+```
+
+An extra column is appended after generation, so every column the config reads is exactly what it would
+be without it. Its values are never null and are seeded per column. A column the config already reads is
+rejected (change its values with `-R` or `column_generators` instead), as is a table the config does not
+read.
+
 CDSL registers its split date and clock columns this way, and eICU its discharge year and clock. See
 their synthetic-ETL workflows.
 

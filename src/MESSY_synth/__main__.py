@@ -12,6 +12,7 @@ import argparse
 import logging
 import sys
 
+from .generate import EXTRA_COLUMN_KINDS
 from .synth import synthesize
 from .values import chrono_formatter
 from .writer import FORMATS
@@ -40,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
 
         >>> parser.parse_args(["m.yaml", "-o", "o", "--column-format", "lab/time=%H:%M"]).column_format
         [(('lab', 'time'), '%H:%M')]
+
+        So are extra columns, with their kind:
+
+        >>> parser.parse_args(["m.yaml", "-o", "o", "--extra-column", "visits/Age=int"]).extra_column
+        [(('visits', 'Age'), 'int')]
     """
     parser = argparse.ArgumentParser(
         prog="MESSY-synth",
@@ -93,6 +99,17 @@ def build_parser() -> argparse.ArgumentParser:
             "Render a source column with a Chrono datetime format, for columns the config only uses "
             "as part of a larger expression (e.g. a date and a clock column joined in an f-string). "
             "The dry run checks the result. Repeatable."
+        ),
+    )
+    parser.add_argument(
+        "--extra-column",
+        action="append",
+        type=_parse_extra_column,
+        default=[],
+        metavar="PREFIX/COL=KIND",
+        help=(
+            "Append a column the config never reads (KIND: int, float or str) to a generated table, "
+            "for other readers of the raw files such as pre-stages. Numbers honor -R. Repeatable."
         ),
     )
     parser.add_argument("--explain", action="store_true", help="Print the inferred schema per column.")
@@ -160,6 +177,35 @@ def _parse_column_format(text: str) -> tuple[tuple[str, str], str]:
     return (prefix, column), fmt
 
 
+def _parse_extra_column(text: str) -> tuple[tuple[str, str], str]:
+    """Parse a ``PREFIX/COL=KIND`` extra-column request.
+
+    Args:
+        text: The raw argument text.
+
+    Returns:
+        The ``(prefix, column)`` key and its kind.
+
+    Raises:
+        argparse.ArgumentTypeError: If the text is malformed or the kind unknown.
+
+    Examples:
+        >>> _parse_extra_column("data/visits/Age=int")
+        (('data/visits', 'Age'), 'int')
+        >>> _parse_extra_column("visits/Age=date")
+        Traceback (most recent call last):
+            ...
+        argparse.ArgumentTypeError: Expected KIND in ('int', 'float', 'str'), got 'visits/Age=date'
+    """
+    key, _, kind = text.partition("=")
+    prefix, _, column = key.rpartition("/")
+    if not prefix or not column or not kind:
+        raise argparse.ArgumentTypeError(f"Expected PREFIX/COL=KIND, got {text!r}")
+    if kind not in EXTRA_COLUMN_KINDS:
+        raise argparse.ArgumentTypeError(f"Expected KIND in {EXTRA_COLUMN_KINDS}, got {text!r}")
+    return (prefix, column), kind
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI.
 
@@ -187,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
             fmt=args.format,
             numeric_ranges=dict(args.numeric_range),
             column_generators={key: chrono_formatter(fmt) for key, fmt in args.column_format},
+            extra_columns=dict(args.extra_column),
             validate=not args.no_validate,
         )
     except Exception as e:
