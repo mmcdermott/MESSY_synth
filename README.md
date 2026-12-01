@@ -256,8 +256,8 @@ be without it. Its values are never null and are seeded per column. A column the
 rejected (change its values with `-R` or `column_generators` instead), as is a table the config does not
 read.
 
-CDSL registers its split date and clock columns this way, and eICU its discharge year and clock. See
-their synthetic-ETL workflows.
+For examples of the `column_generators` API described above, see CDSL's split date and clock columns
+and eICU's discharge year and clock in their synthetic-ETL workflows.
 
 ## Smoke-testing an ETL
 
